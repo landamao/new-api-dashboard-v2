@@ -86,11 +86,11 @@ def cleanup_sessions():
         del sessions[t]
 
 
-def query_logs(model=None, username=None, start_time=None, end_time=None, 
+def query_logs(model=None, username=None, token_name=None, start_time=None, end_time=None, 
                page=1, per_page=50, current_user=None):
     """查询日志，支持筛选"""
     db = get_db()
-    conditions = ["type = 2"]  # 只看 API 调用日志
+    conditions = ["logs.type IN (2, 5)"]  # API 调用日志和错误日志
     params = []
     
     # 权限控制：非管理员只能看自己的数据
@@ -104,6 +104,9 @@ def query_logs(model=None, username=None, start_time=None, end_time=None,
     if model:
         conditions.append("model_name = ?")
         params.append(model)
+    if token_name:
+        conditions.append("token_name = ?")
+        params.append(token_name)
     if username:
         conditions.append("username = ?")
         params.append(username)
@@ -123,10 +126,14 @@ def query_logs(model=None, username=None, start_time=None, end_time=None,
     # 获取数据
     offset = (page - 1) * per_page
     data_sql = f"""
-        SELECT id, user_id, created_at, username, token_name, model_name,
-               quota, prompt_tokens, completion_tokens, use_time, 
-               channel_id, channel_name, ip, `group` as user_group, other
-        FROM logs 
+        SELECT logs.id, user_id, created_at, logs.type as log_type,
+               username, token_name, model_name,
+               quota, prompt_tokens, completion_tokens, use_time,
+               channel_id, channel_name,
+               COALESCE(NULLIF(channels.remark, ''), channels.name) as channel_remark,
+               ip, logs.`group` as user_group, logs.other, logs.content
+        FROM logs
+        LEFT JOIN channels ON logs.channel_id = channels.id
         WHERE {where}
         ORDER BY created_at DESC 
         LIMIT ? OFFSET ?
@@ -150,6 +157,7 @@ def query_logs(model=None, username=None, start_time=None, end_time=None,
             'id': r['id'],
             'user_id': r['user_id'],
             'created_at': r['created_at'],
+            'log_type': r['log_type'],
             'username': r['username'],
             'token_name': r['token_name'],
             'model_name': r['model_name'],
@@ -160,6 +168,8 @@ def query_logs(model=None, username=None, start_time=None, end_time=None,
             'use_time': r['use_time'],
             'channel_id': r['channel_id'],
             'channel_name': r['channel_name'],
+            'channel_remark': r['channel_remark'],
+            'error_content': r['content'] if r['log_type'] == 5 else '',
             'ip': r['ip'],
             'user_group': r['user_group'],
         })
@@ -167,7 +177,7 @@ def query_logs(model=None, username=None, start_time=None, end_time=None,
     return {'total': total, 'page': page, 'per_page': per_page, 'logs': logs}
 
 
-def get_stats(model=None, username=None, start_time=None, end_time=None,
+def get_stats(model=None, username=None, token_name=None, start_time=None, end_time=None,
               group_by='day', current_user=None):
     """获取统计数据"""
     db = get_db()
@@ -184,6 +194,9 @@ def get_stats(model=None, username=None, start_time=None, end_time=None,
     if model:
         conditions.append("model_name = ?")
         params.append(model)
+    if token_name:
+        conditions.append("token_name = ?")
+        params.append(token_name)
     if username:
         conditions.append("username = ?")
         params.append(username)
@@ -297,13 +310,17 @@ def get_filter_options(current_user=None):
     """获取筛选选项"""
     db = get_db()
     
-    # 权限控制：非管理员只能看到自己使用过的模型
+    # 权限控制：非管理员只能看到自己使用过的模型/令牌
     if current_user and current_user.get('role') != 100:
         models = [r[0] for r in db.execute(
             "SELECT DISTINCT model_name FROM logs WHERE type=2 AND model_name != '' AND username = ? ORDER BY model_name",
             (current_user['username'],)
         ).fetchall()]
         users = [current_user['username']]  # 普通用户只能看到自己
+        tokens = [r[0] for r in db.execute(
+            "SELECT DISTINCT token_name FROM logs WHERE type=2 AND token_name != '' AND username = ? ORDER BY token_name",
+            (current_user['username'],)
+        ).fetchall()]
     else:
         models = [r[0] for r in db.execute(
             "SELECT DISTINCT model_name FROM logs WHERE type=2 AND model_name != '' ORDER BY model_name"
@@ -311,9 +328,12 @@ def get_filter_options(current_user=None):
         users = [r[0] for r in db.execute(
             "SELECT DISTINCT username FROM logs WHERE type=2 AND username != '' ORDER BY username"
         ).fetchall()]
+        tokens = [r[0] for r in db.execute(
+            "SELECT DISTINCT token_name FROM logs WHERE type=2 AND token_name != '' ORDER BY token_name"
+        ).fetchall()]
     
     db.close()
-    return {'models': models, 'users': users, 'is_admin': current_user.get('role') == 100 if current_user else False}
+    return {'models': models, 'users': users, 'tokens': tokens, 'is_admin': current_user.get('role') == 100 if current_user else False}
 
 
 class DashboardHandler(http.server.BaseHTTPRequestHandler):
@@ -442,6 +462,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                 data = get_stats(
                     model=get_param('model'),
                     username=get_param('username'),
+                    token_name=get_param('token_name'),
                     start_time=get_param('start_time'),
                     end_time=get_param('end_time'),
                     group_by=get_param('group_by', 'day'),
@@ -453,6 +474,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                 data = query_logs(
                     model=get_param('model'),
                     username=get_param('username'),
+                    token_name=get_param('token_name'),
                     start_time=get_param('start_time'),
                     end_time=get_param('end_time'),
                     page=int(get_param('page', 1)),

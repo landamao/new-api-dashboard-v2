@@ -324,6 +324,16 @@
     font-weight: 500;
     white-space: nowrap;
   }
+  .log-table .error-summary {
+    display: block;
+    margin-top: 4px;
+    max-width: 420px;
+    color: #dc2626;
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: normal;
+    word-break: break-word;
+  }
   .log-table .token-count {
     font-variant-numeric: tabular-nums;
     color: var(--pink-600);
@@ -332,6 +342,18 @@
   .log-table .cost {
     font-weight: 600;
     color: var(--pink-700);
+  }
+  .log-table .channel-remark {
+    display: inline-block;
+    margin-top: 2px;
+    max-width: 160px;
+    color: #999;
+    font-size: 11px;
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: top;
   }
 
   /* Pagination */
@@ -459,6 +481,12 @@
       </select>
     </div>
     <div class="filter-group">
+      <label>令牌</label>
+      <select id="filterToken">
+        <option value="">全部令牌</option>
+      </select>
+    </div>
+    <div class="filter-group">
       <label>开始时间</label>
       <input type="datetime-local" id="filterStart">
     </div>
@@ -558,6 +586,7 @@
           <tr>
             <th>时间</th>
             <th>用户</th>
+            <th>令牌</th>
             <th>模型</th>
             <th>输入</th>
             <th>输出</th>
@@ -568,7 +597,7 @@
           </tr>
         </thead>
         <tbody id="logBody">
-          <tr><td colspan="9" class="loading">加载中</td></tr>
+          <tr><td colspan="10" class="loading">加载中</td></tr>
         </tbody>
       </table>
     </div>
@@ -616,9 +645,9 @@ function formatRawNumber(n) {
 
 function formatTime(ts) {
   const d = new Date(ts * 1000);
-  return d.toLocaleString('zh-CN', { 
-    month: '2-digit', day: '2-digit', 
-    hour: '2-digit', minute: '2-digit' 
+  return d.toLocaleString('zh-CN', {
+    month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
   });
 }
 
@@ -627,17 +656,45 @@ function formatDate(ts) {
   return d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[ch]);
+}
+
+function formatChannel(log) {
+  const id = log.channel_id ?? log.channel_name ?? '-';
+  const remark = (log.channel_remark || '').trim();
+  const idHtml = escapeHtml(id);
+  if (!remark) return idHtml;
+  return `${idHtml}<br><span class="channel-remark" title="${escapeHtml(remark)}">${escapeHtml(remark)}</span>`;
+}
+
+function formatModelCell(log) {
+  const model = escapeHtml(log.model_name || '-');
+  const error = (log.error_content || '').trim();
+  const tag = `<span class="model-tag" title="${model}">${model}</span>`;
+  if (!error) return tag;
+  return `${tag}<br><span class="error-summary" title="${escapeHtml(error)}">${escapeHtml(error)}</span>`;
+}
+
 // 获取筛选参数
 function getFilterParams() {
   const params = {};
   const model = document.getElementById('filterModel').value;
   const user = document.getElementById('filterUser').value;
+  const token = document.getElementById('filterToken').value;
   const start = document.getElementById('filterStart').value;
   const end = document.getElementById('filterEnd').value;
   const groupBy = document.getElementById('filterGroupBy').value;
   
   if (model) params.model = model;
   if (user) params.username = user;
+  if (token) params.token_name = token;
   if (start) params.start_time = Math.floor(new Date(start).getTime() / 1000);
   if (end) params.end_time = Math.floor(new Date(end).getTime() / 1000);
   params.group_by = groupBy;
@@ -671,6 +728,17 @@ async function loadFilters() {
   } else {
     // 普通用户隐藏用户筛选框
     userGroup.style.display = 'none';
+  }
+  
+  // 令牌选项
+  const tokenSelect = document.getElementById('filterToken');
+  if (data.tokens) {
+    data.tokens.forEach(t => {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = t;
+      tokenSelect.appendChild(opt);
+    });
   }
 }
 
@@ -719,7 +787,7 @@ async function loadStats() {
 async function loadLogs(page = 1) {
   currentPage = page;
   const tbody = document.getElementById('logBody');
-  tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:40px;"><span class="loading-inline">加载中</span></td></tr>';
+  tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:40px;"><span class="loading-inline">加载中</span></td></tr>';
 
   const params = getFilterParams();
   delete params.group_by;
@@ -730,7 +798,7 @@ async function loadLogs(page = 1) {
   const data = await resp.json();
   
   if (!data.logs || data.logs.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-light);padding:40px;">暂无数据 ♡</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text-light);padding:40px;">暂无数据 ♡</td></tr>';
     document.getElementById('pagination').innerHTML = '';
     return;
   }
@@ -739,13 +807,14 @@ async function loadLogs(page = 1) {
     <tr>
       <td>${formatTime(log.created_at)}</td>
       <td>${log.username || '-'}${log.ip ? `<br><span style="font-size:11px;color:#999;">${log.ip}</span>` : ''}</td>
-      <td><span class="model-tag" title="${log.model_name}">${log.model_name}</span></td>
+      <td>${log.token_name || '-'}</td>
+      <td>${formatModelCell(log)}</td>
       <td class="token-count">${formatNumber(log.prompt_tokens)}${log.cache_tokens > 0 ? `<br><span style="font-size:11px;color:#999;">缓存读 ${formatNumber(log.cache_tokens)}</span>` : ''}</td>
       <td class="token-count">${formatNumber(log.completion_tokens)}</td>
       <td class="token-count">${formatNumber(log.prompt_tokens + log.completion_tokens)}</td>
       <td class="cost">$${(log.quota / 500000).toFixed(6)}</td>
       <td>${log.use_time}s</td>
-      <td>${log.channel_name || log.channel_id || '-'}</td>
+      <td>${formatChannel(log)}</td>
     </tr>
   `).join('');
   
@@ -1039,6 +1108,7 @@ function setDefaultEndTime() {
 function resetFilters() {
   document.getElementById('filterModel').value = '';
   document.getElementById('filterUser').value = '';
+  document.getElementById('filterToken').value = '';
   setDefaultStartTime();
   setDefaultEndTime();
   document.getElementById('filterGroupBy').value = 'day';
