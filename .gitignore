@@ -29,3 +29,7 @@ Thumbs.db
 data/
 *.db
 *.sqlite
+
+# 备份文件
+*.bak
+*.bak-*

@@ -102,6 +102,30 @@
     background: var(--pink-50);
   }
 
+  /* Sync Notice Bar */
+  .notice-bar {
+    background: linear-gradient(135deg, var(--pink-50), var(--rose-100));
+    border: 1px solid var(--pink-200);
+    border-radius: 12px;
+    padding: 10px 18px;
+    font-size: 13px;
+    color: var(--pink-700);
+    text-align: center;
+    margin-bottom: 24px;
+    box-shadow: var(--shadow);
+  }
+  .notice-bar a {
+    color: var(--pink-600);
+    font-weight: 600;
+    text-decoration: none;
+    border-bottom: 1px dashed var(--pink-400);
+    transition: all 0.2s;
+  }
+  .notice-bar a:hover {
+    color: var(--pink-500);
+    border-bottom-style: solid;
+  }
+
   /* Filter Bar */
   .filter-bar {
     background: var(--card);
@@ -142,6 +166,94 @@
   }
   select { min-width: 140px; }
   input[type="datetime-local"] { min-width: 180px; }
+
+  /* Searchable Select 组件 */
+  .ss-select {
+    position: relative;
+    min-width: 170px;
+  }
+  .ss-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 12px;
+    border: 2px solid var(--pink-200);
+    border-radius: 10px;
+    font-size: 13px;
+    background: var(--pink-50);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.2s;
+    font-family: inherit;
+  }
+  .ss-btn:hover, .ss-select.open .ss-btn {
+    border-color: var(--pink-400);
+    box-shadow: 0 0 0 3px rgba(244, 114, 182, 0.15);
+  }
+  .ss-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ss-arrow {
+    color: var(--pink-400);
+    font-size: 10px;
+    flex-shrink: 0;
+    transition: transform 0.2s;
+  }
+  .ss-select.open .ss-arrow { transform: rotate(180deg); }
+  .ss-panel {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 100;
+    background: #fff;
+    border: 2px solid var(--pink-200);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(236, 72, 153, 0.18);
+    min-width: 100%;
+    max-width: 300px;
+  }
+  .ss-select.open .ss-panel { display: block; }
+  .ss-search {
+    width: 100%;
+    padding: 9px 12px;
+    border: none;
+    border-bottom: 1px solid var(--pink-100);
+    font-size: 13px;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    box-sizing: border-box;
+  }
+  .ss-search::placeholder { color: var(--pink-300); }
+  .ss-options {
+    max-height: 260px;
+    overflow-y: auto;
+  }
+  .ss-option {
+    padding: 8px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.1s;
+  }
+  .ss-option:hover { background: var(--pink-50); }
+  .ss-option.selected {
+    background: var(--pink-100);
+    color: var(--pink-700);
+    font-weight: 500;
+  }
+  .ss-empty {
+    padding: 12px;
+    text-align: center;
+    color: var(--text-light);
+    font-size: 12px;
+  }
 
   .btn {
     padding: 8px 20px;
@@ -466,24 +578,75 @@
     </div>
   </div>
 
+  <!-- Sync Notice -->
+  <div class="notice-bar">
+    ⏱ 本看板服务的信息同步有2分钟左右延迟，如需最新信息请去<a href="http://39.106.102.162:6600/console" target="_blank" rel="noopener">主站</a>查看
+  </div>
+
   <!-- Filter Bar -->
   <div class="filter-bar">
     <div class="filter-group">
       <label>模型</label>
-      <select id="filterModel">
+      <div class="ss-select" data-filter="filterModel" data-placeholder="全部模型">
+        <button type="button" class="ss-btn" onclick="toggleSelect(this.parentElement)">
+          <span class="ss-value">全部模型</span>
+          <span class="ss-arrow">▾</span>
+        </button>
+        <div class="ss-panel">
+          <input type="text" class="ss-search" placeholder="搜索模型..." oninput="onSearchInput(this)">
+          <div class="ss-options"></div>
+        </div>
+      </div>
+      <select id="filterModel" style="display:none">
         <option value="">全部模型</option>
       </select>
     </div>
     <div class="filter-group">
       <label>用户</label>
-      <select id="filterUser">
+      <div class="ss-select" data-filter="filterUser" data-placeholder="全部用户">
+        <button type="button" class="ss-btn" onclick="toggleSelect(this.parentElement)">
+          <span class="ss-value">全部用户</span>
+          <span class="ss-arrow">▾</span>
+        </button>
+        <div class="ss-panel">
+          <input type="text" class="ss-search" placeholder="搜索用户..." oninput="onSearchInput(this)">
+          <div class="ss-options"></div>
+        </div>
+      </div>
+      <select id="filterUser" style="display:none">
         <option value="">全部用户</option>
       </select>
     </div>
     <div class="filter-group">
       <label>令牌</label>
-      <select id="filterToken">
+      <div class="ss-select" data-filter="filterToken" data-placeholder="全部令牌">
+        <button type="button" class="ss-btn" onclick="toggleSelect(this.parentElement)">
+          <span class="ss-value">全部令牌</span>
+          <span class="ss-arrow">▾</span>
+        </button>
+        <div class="ss-panel">
+          <input type="text" class="ss-search" placeholder="搜索令牌..." oninput="onSearchInput(this)">
+          <div class="ss-options"></div>
+        </div>
+      </div>
+      <select id="filterToken" style="display:none">
         <option value="">全部令牌</option>
+      </select>
+    </div>
+    <div class="filter-group">
+      <label>渠道</label>
+      <div class="ss-select" data-filter="filterChannel" data-placeholder="全部渠道">
+        <button type="button" class="ss-btn" onclick="toggleSelect(this.parentElement)">
+          <span class="ss-value">全部渠道</span>
+          <span class="ss-arrow">▾</span>
+        </button>
+        <div class="ss-panel">
+          <input type="text" class="ss-search" placeholder="搜索渠道..." oninput="onSearchInput(this)">
+          <div class="ss-options"></div>
+        </div>
+      </div>
+      <select id="filterChannel" style="display:none">
+        <option value="">全部渠道</option>
       </select>
     </div>
     <div class="filter-group">
@@ -688,6 +851,7 @@ function getFilterParams() {
   const model = document.getElementById('filterModel').value;
   const user = document.getElementById('filterUser').value;
   const token = document.getElementById('filterToken').value;
+  const channel = document.getElementById('filterChannel').value;
   const start = document.getElementById('filterStart').value;
   const end = document.getElementById('filterEnd').value;
   const groupBy = document.getElementById('filterGroupBy').value;
@@ -695,11 +859,96 @@ function getFilterParams() {
   if (model) params.model = model;
   if (user) params.username = user;
   if (token) params.token_name = token;
+  if (channel) params.channel = channel;
   if (start) params.start_time = Math.floor(new Date(start).getTime() / 1000);
   if (end) params.end_time = Math.floor(new Date(end).getTime() / 1000);
   params.group_by = groupBy;
   return params;
 }
+
+// ===== 可搜索下拉组件 =====
+function toggleSelect(container) {
+  const isOpen = container.classList.contains('open');
+  closeAllSelects();
+  if (!isOpen) {
+    container.classList.add('open');
+    const search = container.querySelector('.ss-search');
+    search.value = '';
+    onSearchInput(search);
+    search.focus();
+  }
+}
+
+function closeAllSelects() {
+  document.querySelectorAll('.ss-select.open').forEach(el => el.classList.remove('open'));
+}
+
+// 搜索框输入：过滤展开的选项
+function onSearchInput(input) {
+  const q = input.value.trim().toLowerCase();
+  const panel = input.closest('.ss-panel');
+  const options = panel.querySelectorAll('.ss-option');
+  let visible = 0;
+  options.forEach(opt => {
+    const match = !q || opt.textContent.toLowerCase().includes(q);
+    opt.style.display = match ? '' : 'none';
+    if (match) visible++;
+  });
+  let empty = panel.querySelector('.ss-empty');
+  if (visible === 0) {
+    if (!empty) {
+      empty = document.createElement('div');
+      empty.className = 'ss-empty';
+      empty.textContent = '无匹配结果 ♡';
+      panel.appendChild(empty);
+    }
+    empty.style.display = '';
+  } else if (empty) {
+    empty.style.display = 'none';
+  }
+}
+
+// 点击选项：选中并关闭
+function onOptionClick(div, selectEl) {
+  selectEl.value = div.dataset.value;
+  const container = div.closest('.ss-select');
+  container.querySelectorAll('.ss-option').forEach(o => o.classList.remove('selected'));
+  div.classList.add('selected');
+  const ph = container.dataset.placeholder || '全部';
+  container.querySelector('.ss-value').textContent = div.dataset.value ? div.textContent : ph;
+  closeAllSelects();
+}
+
+// 同步组件选项列表（从隐藏 select 复制）
+function syncSSOptions(selectEl) {
+  const container = selectEl.closest('.filter-group').querySelector('.ss-select');
+  if (!container) return;
+  const optionsBox = container.querySelector('.ss-options');
+  optionsBox.innerHTML = '';
+  [...selectEl.options].forEach(opt => {
+    const div = document.createElement('div');
+    div.className = 'ss-option' + (opt.selected ? ' selected' : '');
+    div.dataset.value = opt.value;
+    div.textContent = opt.textContent;
+    div.onclick = () => onOptionClick(div, selectEl);
+    optionsBox.appendChild(div);
+  });
+}
+
+// 按隐藏 select 当前值刷新按钮文本（重置时用）
+function syncSSButton(container) {
+  const selectEl = document.getElementById(container.dataset.filter);
+  if (!selectEl) return;
+  const ph = container.dataset.placeholder || '全部';
+  const idx = selectEl.selectedIndex;
+  const label = selectEl.value && idx >= 0 ? selectEl.options[idx].textContent : ph;
+  container.querySelector('.ss-value').textContent = label;
+}
+
+// 点击组件外部区域时关闭所有面板
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.ss-select')) closeAllSelects();
+});
 
 async function loadFilters() {
   const resp = await fetch('/api/filters');
@@ -712,6 +961,7 @@ async function loadFilters() {
     opt.textContent = m;
     modelSelect.appendChild(opt);
   });
+  syncSSOptions(modelSelect);
   
   const userSelect = document.getElementById('filterUser');
   const userGroup = userSelect.closest('.filter-group');
@@ -729,6 +979,7 @@ async function loadFilters() {
     // 普通用户隐藏用户筛选框
     userGroup.style.display = 'none';
   }
+  syncSSOptions(userSelect);
   
   // 令牌选项
   const tokenSelect = document.getElementById('filterToken');
@@ -740,6 +991,19 @@ async function loadFilters() {
       tokenSelect.appendChild(opt);
     });
   }
+  syncSSOptions(tokenSelect);
+  
+  // 渠道选项
+  const channelSelect = document.getElementById('filterChannel');
+  if (data.channels) {
+    data.channels.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c.id;
+      opt.textContent = `#${c.id} ${c.label || ''}`.trim();
+      channelSelect.appendChild(opt);
+    });
+  }
+  syncSSOptions(channelSelect);
 }
 
 async function loadStats() {
@@ -879,6 +1143,7 @@ function renderTimeChart() {
       }]
     },
     options: {
+      interaction: { mode: 'index', axis: 'x', intersect: false },
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
@@ -938,6 +1203,7 @@ function renderModelChart() {
     },
     options: {
       indexAxis: 'y',
+      interaction: { mode: 'index', axis: 'y', intersect: false },
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
@@ -998,6 +1264,7 @@ function renderUserChart() {
     },
     options: {
       indexAxis: 'y',
+      interaction: { mode: 'index', axis: 'y', intersect: false },
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
@@ -1109,6 +1376,12 @@ function resetFilters() {
   document.getElementById('filterModel').value = '';
   document.getElementById('filterUser').value = '';
   document.getElementById('filterToken').value = '';
+  document.getElementById('filterChannel').value = '';
+  // 刷新可搜索下拉的按钮文本
+  document.querySelectorAll('.ss-select').forEach(container => {
+    container.querySelectorAll('.ss-option').forEach(o => o.classList.remove('selected'));
+    syncSSButton(container);
+  });
   setDefaultStartTime();
   setDefaultEndTime();
   document.getElementById('filterGroupBy').value = 'day';

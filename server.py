@@ -86,7 +86,7 @@ def cleanup_sessions():
         del sessions[t]
 
 
-def query_logs(model=None, username=None, token_name=None, start_time=None, end_time=None, 
+def query_logs(model=None, username=None, token_name=None, channel=None, start_time=None, end_time=None, 
                page=1, per_page=50, current_user=None):
     """查询日志，支持筛选"""
     db = get_db()
@@ -107,6 +107,9 @@ def query_logs(model=None, username=None, token_name=None, start_time=None, end_
     if token_name:
         conditions.append("token_name = ?")
         params.append(token_name)
+    if channel and str(channel).isdigit():
+        conditions.append("logs.channel_id = ?")
+        params.append(int(channel))
     if username:
         conditions.append("username = ?")
         params.append(username)
@@ -177,7 +180,7 @@ def query_logs(model=None, username=None, token_name=None, start_time=None, end_
     return {'total': total, 'page': page, 'per_page': per_page, 'logs': logs}
 
 
-def get_stats(model=None, username=None, token_name=None, start_time=None, end_time=None,
+def get_stats(model=None, username=None, token_name=None, channel=None, start_time=None, end_time=None,
               group_by='day', current_user=None):
     """获取统计数据"""
     db = get_db()
@@ -197,6 +200,9 @@ def get_stats(model=None, username=None, token_name=None, start_time=None, end_t
     if token_name:
         conditions.append("token_name = ?")
         params.append(token_name)
+    if channel and str(channel).isdigit():
+        conditions.append("channel_id = ?")
+        params.append(int(channel))
     if username:
         conditions.append("username = ?")
         params.append(username)
@@ -332,8 +338,23 @@ def get_filter_options(current_user=None):
             "SELECT DISTINCT token_name FROM logs WHERE type=2 AND token_name != '' ORDER BY token_name"
         ).fetchall()]
     
+    # 渠道列表（logs 中出现过的渠道，与 channels 表 join 取备注名）
+    if current_user and current_user.get('role') != 100:
+        channels = [{'id': r['id'], 'label': r['label']} for r in db.execute(
+            "SELECT DISTINCT c.id, COALESCE(NULLIF(c.remark, ''), c.name) as label "
+            "FROM logs l JOIN channels c ON l.channel_id = c.id "
+            "WHERE l.type=2 AND l.channel_id > 0 AND l.username = ? ORDER BY c.id",
+            (current_user['username'],)
+        ).fetchall()]
+    else:
+        channels = [{'id': r['id'], 'label': r['label']} for r in db.execute(
+            "SELECT DISTINCT c.id, COALESCE(NULLIF(c.remark, ''), c.name) as label "
+            "FROM logs l JOIN channels c ON l.channel_id = c.id "
+            "WHERE l.type=2 AND l.channel_id > 0 ORDER BY c.id"
+        ).fetchall()]
+    
     db.close()
-    return {'models': models, 'users': users, 'tokens': tokens, 'is_admin': current_user.get('role') == 100 if current_user else False}
+    return {'models': models, 'users': users, 'tokens': tokens, 'channels': channels, 'is_admin': current_user.get('role') == 100 if current_user else False}
 
 
 class DashboardHandler(http.server.BaseHTTPRequestHandler):
@@ -463,6 +484,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                     model=get_param('model'),
                     username=get_param('username'),
                     token_name=get_param('token_name'),
+                    channel=get_param('channel'),
                     start_time=get_param('start_time'),
                     end_time=get_param('end_time'),
                     group_by=get_param('group_by', 'day'),
@@ -475,6 +497,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                     model=get_param('model'),
                     username=get_param('username'),
                     token_name=get_param('token_name'),
+                    channel=get_param('channel'),
                     start_time=get_param('start_time'),
                     end_time=get_param('end_time'),
                     page=int(get_param('page', 1)),
