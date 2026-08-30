@@ -710,16 +710,6 @@
     </div>
   </div>
 
-  <!-- Time Series Chart -->
-  <div class="chart-full">
-    <h3>📈 消耗趋势</h3>
-    <div class="chart-toggle">
-      <button class="btn btn-secondary active" onclick="setTimeMetric('token')" id="timeMetricToken">Tokens</button>
-      <button class="btn btn-secondary" onclick="setTimeMetric('usd')" id="timeMetricUSD">USD ($)</button>
-    </div>
-    <canvas id="timeChart"></canvas>
-  </div>
-
   <!-- Model & User Charts -->
   <div class="charts-grid">
     <div class="chart-card">
@@ -738,6 +728,16 @@
       </div>
       <canvas id="userChart"></canvas>
     </div>
+  </div>
+
+  <!-- Time Series Chart -->
+  <div class="chart-full">
+    <h3>📈 消耗趋势</h3>
+    <div class="chart-toggle">
+      <button class="btn btn-secondary active" onclick="setTimeMetric('token')" id="timeMetricToken">Tokens</button>
+      <button class="btn btn-secondary" onclick="setTimeMetric('usd')" id="timeMetricUSD">USD ($)</button>
+    </div>
+    <canvas id="timeChart"></canvas>
   </div>
 
   <!-- Log Table -->
