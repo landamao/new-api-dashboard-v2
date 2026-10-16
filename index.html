@@ -401,6 +401,15 @@
     color: var(--pink-700);
     margin-bottom: 16px;
   }
+  .log-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .log-header h3 { margin-bottom: 0; }
+  .log-header .chart-toggle { margin-bottom: 0; }
   .log-table {
     width: 100%;
     border-collapse: separate;
@@ -742,7 +751,12 @@
 
   <!-- Log Table -->
   <div class="log-section">
-    <h3>📋 最近调用日志</h3>
+    <div class="log-header">
+      <h3>📋 最近调用日志</h3>
+      <div class="chart-toggle">
+        <button class="btn btn-secondary" id="btnUpstreamModel" onclick="toggleUpstreamModel()">显示原始模型</button>
+      </div>
+    </div>
     <div class="table-wrap">
       <table class="log-table">
         <thead>
@@ -786,6 +800,7 @@ let userMetric = 'token';
 let unitMode = 'en'; // 'en' = K/M, 'zh' = 万/亿
 let timeChart, modelChart, userChart;
 let currentPage = 1;
+let showUpstreamModel = false;  // 日志模型列是否显示原始模型（模型重定向前的实际上游模型）
 
 // 工具函数
 function formatNumber(n) {
@@ -838,11 +853,26 @@ function formatChannel(log) {
 }
 
 function formatModelCell(log) {
-  const model = escapeHtml(log.model_name || '-');
+  // 开了「显示原始模型」且该请求走了模型重定向时，显示上游实际模型（如 deepseek-v4.1-flash）
+  // 否则显示日志里的模型名（如 gjb/deepseek-v4.1-flash）
+  const upstream = (log.upstream_model_name || '').trim();
+  const showUpstream = showUpstreamModel && log.is_model_mapped && upstream;
+  const model = escapeHtml(showUpstream ? upstream : (log.model_name || '-'));
   const error = (log.error_content || '').trim();
   const tag = `<span class="model-tag" title="${model}">${model}</span>`;
   if (!error) return tag;
   return `${tag}<br><span class="error-summary" title="${escapeHtml(error)}">${escapeHtml(error)}</span>`;
+}
+
+// 切换日志「模型」列：原始模型 <-> 日志模型名
+function toggleUpstreamModel() {
+  showUpstreamModel = !showUpstreamModel;
+  const btn = document.getElementById('btnUpstreamModel');
+  if (btn) {
+    btn.classList.toggle('active', showUpstreamModel);
+    btn.textContent = showUpstreamModel ? '显示原始模型 ✓' : '显示原始模型';
+  }
+  loadLogs(currentPage);
 }
 
 // 获取筛选参数
@@ -950,60 +980,79 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('.ss-select')) closeAllSelects();
 });
 
-async function loadFilters() {
-  const resp = await fetch('/api/filters');
-  const data = await resp.json();
-  
-  const modelSelect = document.getElementById('filterModel');
-  data.models.forEach(m => {
+// 渠道 id -> 显示名 缓存（时间范围变化后选项刷新时，用来保住已选中的渠道名）
+const channelLabelCache = {};
+
+// 重建筛选下拉：只保留当前时间范围内有记录的值
+// 已选中但当前区间无记录的值会补回列表，避免筛选被静默清空
+function rebuildSelect(selectEl, items, fallbackLabel) {
+  const prev = selectEl.value;
+  while (selectEl.options.length > 1) selectEl.remove(1);  // 保留第一个「全部」占位项
+  const seen = new Set();
+  items.forEach(it => {
+    const val = String(it.value);
+    seen.add(val);
     const opt = document.createElement('option');
-    opt.value = m;
-    opt.textContent = m;
-    modelSelect.appendChild(opt);
+    opt.value = val;
+    opt.textContent = it.label;
+    selectEl.appendChild(opt);
   });
-  syncSSOptions(modelSelect);
-  
+  if (prev && !seen.has(prev)) {
+    const opt = document.createElement('option');
+    opt.value = prev;
+    opt.textContent = fallbackLabel ? fallbackLabel(prev) : prev;
+    selectEl.appendChild(opt);
+  }
+  selectEl.value = prev;
+  syncSSOptions(selectEl);
+  const container = selectEl.closest('.filter-group').querySelector('.ss-select');
+  if (container) syncSSButton(container);
+}
+
+async function loadFilters() {
+  // 带上当前时间范围：只显示这个区间内有记录的模型/用户/令牌/渠道
+  const start = document.getElementById('filterStart').value;
+  const end = document.getElementById('filterEnd').value;
+  const qs = new URLSearchParams();
+  if (start) qs.set('start_time', Math.floor(new Date(start).getTime() / 1000));
+  if (end) qs.set('end_time', Math.floor(new Date(end).getTime() / 1000));
+  const query = qs.toString();
+
+  const resp = await fetch('/api/filters' + (query ? '?' + query : ''));
+  const data = await resp.json();
+
+  rebuildSelect(
+    document.getElementById('filterModel'),
+    data.models.map(m => ({ value: m, label: m }))
+  );
+
   const userSelect = document.getElementById('filterUser');
   const userGroup = userSelect.closest('.filter-group');
-  
   if (data.is_admin) {
     // 管理员可以看到所有用户
-    data.users.forEach(u => {
-      const opt = document.createElement('option');
-      opt.value = u;
-      opt.textContent = u;
-      userSelect.appendChild(opt);
-    });
+    rebuildSelect(userSelect, data.users.map(u => ({ value: u, label: u })));
     userGroup.style.display = '';
   } else {
     // 普通用户隐藏用户筛选框
     userGroup.style.display = 'none';
   }
-  syncSSOptions(userSelect);
-  
+
   // 令牌选项
-  const tokenSelect = document.getElementById('filterToken');
-  if (data.tokens) {
-    data.tokens.forEach(t => {
-      const opt = document.createElement('option');
-      opt.value = t;
-      opt.textContent = t;
-      tokenSelect.appendChild(opt);
-    });
-  }
-  syncSSOptions(tokenSelect);
-  
+  rebuildSelect(
+    document.getElementById('filterToken'),
+    (data.tokens || []).map(t => ({ value: t, label: t }))
+  );
+
   // 渠道选项
   const channelSelect = document.getElementById('filterChannel');
-  if (data.channels) {
-    data.channels.forEach(c => {
-      const opt = document.createElement('option');
-      opt.value = c.id;
-      opt.textContent = `#${c.id} ${c.label || ''}`.trim();
-      channelSelect.appendChild(opt);
-    });
-  }
-  syncSSOptions(channelSelect);
+  (data.channels || []).forEach(c => {
+    channelLabelCache[String(c.id)] = `#${c.id} ${c.label || ''}`.trim();
+  });
+  rebuildSelect(
+    channelSelect,
+    (data.channels || []).map(c => ({ value: c.id, label: channelLabelCache[String(c.id)] })),
+    v => channelLabelCache[v] || `#${v}`
+  );
 }
 
 async function loadStats() {
@@ -1345,10 +1394,14 @@ function setUserMetric(m) {
 function applyFilters() {
   const btn = document.querySelector('.filter-bar .btn-primary');
   if (btn) { btn.disabled = true; btn.textContent = '计算中...'; }
-  
-  Promise.all([loadStats(), loadLogs(1)]).finally(() => {
-    if (btn) { btn.disabled = false; btn.textContent = '查询'; }
-  });
+
+  // 先按当前时间范围同步筛选下拉（只留区间内有记录的），再查数据
+  loadFilters()
+    .catch(() => {})
+    .then(() => Promise.all([loadStats(), loadLogs(1)]))
+    .finally(() => {
+      if (btn) { btn.disabled = false; btn.textContent = '查询'; }
+    });
 }
 
 function getTodayStartValue() {

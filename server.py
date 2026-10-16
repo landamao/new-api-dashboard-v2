@@ -21,7 +21,7 @@ QUOTA_PER_UNIT = 500000
 
 # Session 存储 (内存中，重启失效)
 sessions = {}  # token -> {user_id, username, role, created_at}
-SESSION_EXPIRE = 86400  # 24小时过期
+SESSION_EXPIRE = 2592000  # 30天过期
 
 
 def get_db():
@@ -147,12 +147,16 @@ def query_logs(model=None, username=None, token_name=None, channel=None, start_t
     import json as _json
     logs = []
     for r in rows:
-        # 从 other 字段提取 cache_tokens
+        # 从 other 字段提取 cache_tokens 和模型重定向信息
         cache_tokens = 0
+        upstream_model_name = ''
+        is_model_mapped = False
         if r['other']:
             try:
                 other = _json.loads(r['other'])
                 cache_tokens = other.get('cache_tokens', 0) or 0
+                is_model_mapped = bool(other.get('is_model_mapped'))
+                upstream_model_name = other.get('upstream_model_name') or ''
             except:
                 pass
         
@@ -164,6 +168,8 @@ def query_logs(model=None, username=None, token_name=None, channel=None, start_t
             'username': r['username'],
             'token_name': r['token_name'],
             'model_name': r['model_name'],
+            'upstream_model_name': upstream_model_name,
+            'is_model_mapped': is_model_mapped,
             'quota': r['quota'],
             'prompt_tokens': r['prompt_tokens'],
             'completion_tokens': r['completion_tokens'],
@@ -312,45 +318,68 @@ def get_stats(model=None, username=None, token_name=None, channel=None, start_ti
     }
 
 
-def get_filter_options(current_user=None):
-    """获取筛选选项"""
+def get_filter_options(current_user=None, start_time=None, end_time=None):
+    """获取筛选选项
+
+    start_time / end_time (unix 秒) 可选：只返回该时间范围内有记录的选项，
+    避免下拉框里塞满当前区间根本没有数据的模型/用户/令牌/渠道。
+    """
     db = get_db()
-    
+
+    def time_conds(prefix=''):
+        conds, params = [], []
+        if start_time:
+            conds.append(f"{prefix}created_at >= ?")
+            params.append(int(start_time))
+        if end_time:
+            conds.append(f"{prefix}created_at <= ?")
+            params.append(int(end_time))
+        return conds, params
+
+    conds, tparams = time_conds()
+    t_sql = ''.join(f" AND {c}" for c in conds)
+
     # 权限控制：非管理员只能看到自己使用过的模型/令牌
     if current_user and current_user.get('role') != 100:
         models = [r[0] for r in db.execute(
-            "SELECT DISTINCT model_name FROM logs WHERE type=2 AND model_name != '' AND username = ? ORDER BY model_name",
-            (current_user['username'],)
+            "SELECT DISTINCT model_name FROM logs WHERE type=2 AND model_name != '' AND username = ?" + t_sql + " ORDER BY model_name",
+            [current_user['username']] + tparams
         ).fetchall()]
         users = [current_user['username']]  # 普通用户只能看到自己
         tokens = [r[0] for r in db.execute(
-            "SELECT DISTINCT token_name FROM logs WHERE type=2 AND token_name != '' AND username = ? ORDER BY token_name",
-            (current_user['username'],)
+            "SELECT DISTINCT token_name FROM logs WHERE type=2 AND token_name != '' AND username = ?" + t_sql + " ORDER BY token_name",
+            [current_user['username']] + tparams
         ).fetchall()]
     else:
         models = [r[0] for r in db.execute(
-            "SELECT DISTINCT model_name FROM logs WHERE type=2 AND model_name != '' ORDER BY model_name"
+            "SELECT DISTINCT model_name FROM logs WHERE type=2 AND model_name != ''" + t_sql + " ORDER BY model_name",
+            tparams
         ).fetchall()]
         users = [r[0] for r in db.execute(
-            "SELECT DISTINCT username FROM logs WHERE type=2 AND username != '' ORDER BY username"
+            "SELECT DISTINCT username FROM logs WHERE type=2 AND username != ''" + t_sql + " ORDER BY username",
+            tparams
         ).fetchall()]
         tokens = [r[0] for r in db.execute(
-            "SELECT DISTINCT token_name FROM logs WHERE type=2 AND token_name != '' ORDER BY token_name"
+            "SELECT DISTINCT token_name FROM logs WHERE type=2 AND token_name != ''" + t_sql + " ORDER BY token_name",
+            tparams
         ).fetchall()]
     
     # 渠道列表（logs 中出现过的渠道，与 channels 表 join 取备注名）
+    l_conds, l_params = time_conds('l.')
+    l_sql = ''.join(f" AND {c}" for c in l_conds)
     if current_user and current_user.get('role') != 100:
         channels = [{'id': r['id'], 'label': r['label']} for r in db.execute(
             "SELECT DISTINCT c.id, COALESCE(NULLIF(c.remark, ''), c.name) as label "
             "FROM logs l JOIN channels c ON l.channel_id = c.id "
-            "WHERE l.type=2 AND l.channel_id > 0 AND l.username = ? ORDER BY c.id",
-            (current_user['username'],)
+            "WHERE l.type=2 AND l.channel_id > 0 AND l.username = ?" + l_sql + " ORDER BY c.id",
+            [current_user['username']] + l_params
         ).fetchall()]
     else:
         channels = [{'id': r['id'], 'label': r['label']} for r in db.execute(
             "SELECT DISTINCT c.id, COALESCE(NULLIF(c.remark, ''), c.name) as label "
             "FROM logs l JOIN channels c ON l.channel_id = c.id "
-            "WHERE l.type=2 AND l.channel_id > 0 ORDER BY c.id"
+            "WHERE l.type=2 AND l.channel_id > 0" + l_sql + " ORDER BY c.id",
+            l_params
         ).fetchall()]
     
     db.close()
@@ -370,7 +399,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                 return part[len(name)+1:]
         return None
     
-    def set_cookie(self, name, value, max_age=86400):
+    def set_cookie(self, name, value, max_age=SESSION_EXPIRE):
         """设置 Cookie"""
         self.send_header('Set-Cookie', f'{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}')
     
@@ -507,7 +536,11 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                 self.send_json(data)
             
             elif path == '/api/filters':
-                data = get_filter_options(current_user=session)
+                data = get_filter_options(
+                    current_user=session,
+                    start_time=get_param('start_time'),
+                    end_time=get_param('end_time')
+                )
                 self.send_json(data)
             
             elif path == '/api/me':
