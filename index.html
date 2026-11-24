@@ -1432,13 +1432,12 @@ function getTodayStartValue() {
 }
 
 function setDefaultStartTime() {
-  // 看板仅保留最近两周数据
+  const el = document.getElementById('filterStart');
+  el.value = getTodayStartValue();  // 默认：今天 0 点
+  // 仅支持查看最近两周：只限制最远可选范围
   const d = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
   const pad = n => String(n).padStart(2, '0');
-  const val = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  const el = document.getElementById('filterStart');
-  el.value = val;
-  el.min = val;
+  el.min = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function getNowValue() {
