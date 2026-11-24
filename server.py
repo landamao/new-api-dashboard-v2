@@ -128,7 +128,9 @@ def query_logs(model=None, username=None, token_name=None, channel=None, start_t
     if token_name:
         conditions.append("token_name = ?")
         params.append(token_name)
-    if channel and str(channel).isdigit():
+    # 渠道筛选仅管理员可用（渠道属内部信息）
+    is_admin = bool(current_user) and current_user.get('role') == 100
+    if channel and str(channel).isdigit() and (is_admin or not current_user):
         conditions.append("logs.channel_id = ?")
         params.append(int(channel))
     if username:
@@ -203,9 +205,9 @@ def query_logs(model=None, username=None, token_name=None, channel=None, start_t
             'is_stream': bool(r['is_stream']),
             'frt': frt,
             'tps': tps,
-            'channel_id': r['channel_id'],
-            'channel_name': r['channel_name'],
-            'channel_remark': r['channel_remark'],
+            'channel_id': r['channel_id'] if is_admin else None,
+            'channel_name': r['channel_name'] if is_admin else '',
+            'channel_remark': r['channel_remark'] if is_admin else '',
             'error_content': r['content'] if r['log_type'] == 5 else '',
             'ip': r['ip'],
             'user_group': r['user_group'],
@@ -234,7 +236,8 @@ def get_stats(model=None, username=None, token_name=None, channel=None, start_ti
     if token_name:
         conditions.append("token_name = ?")
         params.append(token_name)
-    if channel and str(channel).isdigit():
+    # 渠道筛选仅管理员可用（渠道属内部信息）
+    if channel and str(channel).isdigit() and (not current_user or current_user.get('role') == 100):
         conditions.append("channel_id = ?")
         params.append(int(channel))
     if username:
@@ -393,15 +396,11 @@ def get_filter_options(current_user=None, start_time=None, end_time=None):
         ).fetchall()]
     
     # 渠道列表（logs 中出现过的渠道，与 channels 表 join 取备注名）
+    # 渠道属内部信息：普通用户不下发任何渠道数据
     l_conds, l_params = time_conds('l.')
     l_sql = ''.join(f" AND {c}" for c in l_conds)
     if current_user and current_user.get('role') != 100:
-        channels = [{'id': r['id'], 'label': r['label']} for r in db.execute(
-            "SELECT DISTINCT c.id, COALESCE(NULLIF(c.remark, ''), c.name) as label "
-            "FROM logs l JOIN channels c ON l.channel_id = c.id "
-            "WHERE l.type=2 AND l.channel_id > 0 AND l.username = ?" + l_sql + " ORDER BY c.id",
-            [current_user['username']] + l_params
-        ).fetchall()]
+        channels = []
     else:
         channels = [{'id': r['id'], 'label': r['label']} for r in db.execute(
             "SELECT DISTINCT c.id, COALESCE(NULLIF(c.remark, ''), c.name) as label "

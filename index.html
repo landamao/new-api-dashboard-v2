@@ -645,7 +645,7 @@
         <option value="">全部令牌</option>
       </select>
     </div>
-    <div class="filter-group">
+    <div class="filter-group" id="channelFilterGroup">
       <label>渠道</label>
       <div class="ss-select" data-filter="filterChannel" data-placeholder="全部渠道">
         <button type="button" class="ss-btn" onclick="toggleSelect(this.parentElement)">
@@ -777,7 +777,7 @@
             <th>总 Token</th>
             <th>费用 (￥)</th>
             <th>耗时</th>
-            <th>渠道</th>
+            <th id="thChannel">渠道</th>
           </tr>
         </thead>
         <tbody id="logBody">
@@ -1110,10 +1110,12 @@ async function loadStats() {
   }
 }
 
+function logColspan() { return isAdmin ? 10 : 9; }
+
 async function loadLogs(page = 1) {
   currentPage = page;
   const tbody = document.getElementById('logBody');
-  tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:40px;"><span class="loading-inline">加载中</span></td></tr>';
+  tbody.innerHTML = `<tr><td colspan="${logColspan()}" style="text-align:center;padding:40px;"><span class="loading-inline">加载中</span></td></tr>`;
 
   const params = getFilterParams();
   delete params.group_by;
@@ -1124,7 +1126,7 @@ async function loadLogs(page = 1) {
   const data = await resp.json();
   
   if (!data.logs || data.logs.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text-light);padding:40px;">暂无数据 ♡</td></tr>';
+    tbody.innerHTML = `<tr><td colspan="${logColspan()}" style="text-align:center;color:var(--text-light);padding:40px;">暂无数据 ♡</td></tr>`;
     document.getElementById('pagination').innerHTML = '';
     return;
   }
@@ -1140,7 +1142,7 @@ async function loadLogs(page = 1) {
       <td class="token-count">${formatNumber(log.prompt_tokens + log.completion_tokens)}</td>
       <td class="cost">￥${(log.quota / 500000).toFixed(6)}</td>
       <td>${log.use_time}${log.frt > 0 && log.frt / 1000 < log.use_time ? `<br><span style="font-size:11px;color:#999;">首字${(log.frt / 1000).toFixed(1)}s</span>` : ''}</td>
-      <td>${formatChannel(log)}</td>
+      ${isAdmin ? `<td>${formatChannel(log)}</td>` : ''}
     </tr>
   `).join('');
   
@@ -1484,6 +1486,11 @@ function applyRoleLayout() {
     if (modelTitle) modelTitle.textContent = '🤖 模型消耗排行 · Tokens';
     if (modelToggle) modelToggle.style.display = 'none';
   }
+  // 渠道属内部信息：普通用户看不到渠道筛选和日志里的渠道列
+  const channelGroup = document.getElementById('channelFilterGroup');
+  if (channelGroup) channelGroup.style.display = isAdmin ? '' : 'none';
+  const thChannel = document.getElementById('thChannel');
+  if (thChannel) thChannel.style.display = isAdmin ? '' : 'none';
 }
 
 // Init
