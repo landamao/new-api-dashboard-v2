@@ -247,9 +247,9 @@
 
 <script>
 // ===== 配置：修改为你的 New API 地址 =====
-const API_BASE = window.__API_BASE__ || 'http://localhost:6600';
+const API_BASE = window.__API_BASE__ || 'https://api.landamao.xyz';
 document.getElementById('registerLink').href = API_BASE + '/register';
-document.getElementById('apiLink').href = API_BASE;
+document.getElementById('apiLink').href = API_BASE + '/console';
 // ==========================================
 
 async function handleLogin(e) {

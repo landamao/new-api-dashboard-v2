@@ -72,6 +72,12 @@
     font-size: 14px;
     margin-top: 4px;
   }
+  .header .range-hint {
+    font-size: 12px;
+    color: var(--pink-500);
+    margin-top: 6px;
+    letter-spacing: 0.5px;
+  }
   .user-bar {
     margin-top: 12px;
     display: flex;
@@ -166,6 +172,23 @@
   }
   select { min-width: 140px; }
   input[type="datetime-local"] { min-width: 180px; }
+  /* 单位切换按钮（点击切换，替代下拉） */
+  .unit-toggle {
+    padding: 8px 12px;
+    border: 2px solid var(--pink-200);
+    border-radius: 10px;
+    font-size: 13px;
+    background: var(--pink-50);
+    color: var(--text);
+    outline: none;
+    transition: all 0.2s;
+    font-family: inherit;
+    min-width: 140px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .unit-toggle:hover { border-color: var(--pink-400); background: var(--pink-100); }
+  .unit-toggle:active { transform: scale(0.98); }
 
   /* Searchable Select 组件 */
   .ss-select {
@@ -584,6 +607,7 @@
   <div class="header">
     <h1>♡ 砂糖酱的 API 看板 ♡</h1>
     <p>LanDaMao API 数据统计</p>
+    <p class="range-hint">最多显示最近两周</p>
     <div class="user-bar" id="userBar">
       <span class="user-info" id="userInfo">-</span>
       <a href="/logout" class="btn-logout">登出</a>
@@ -592,7 +616,7 @@
 
   <!-- Sync Notice -->
   <div class="notice-bar">
-    ⏱ 本看板服务的信息同步有2分钟左右延迟，如需最新信息请去<a href="http://39.106.102.162:6600/console" target="_blank" rel="noopener">主站</a>查看
+    ⏱ 本看板服务的信息同步有2分钟左右延迟，如需最新信息请去<a href="https://api.landamao.xyz/console" target="_blank" rel="noopener">主站</a>查看
   </div>
 
   <!-- Filter Bar -->
@@ -662,7 +686,7 @@
       </select>
     </div>
     <div class="filter-group">
-      <label>开始时间（仅最近两周）</label>
+      <label>开始时间</label>
       <input type="datetime-local" id="filterStart">
     </div>
     <div class="filter-group">
@@ -679,10 +703,7 @@
     </div>
     <div class="filter-group">
       <label>数字单位</label>
-      <select id="filterUnit" onchange="toggleUnitMode(this.value)">
-        <option value="en">英文 (K/M)</option>
-        <option value="zh">中文 (万/亿)</option>
-      </select>
+      <button type="button" class="unit-toggle" id="btnUnit" onclick="toggleUnitMode()">英文 (K/M)</button>
     </div>
     <button class="btn btn-primary" onclick="applyFilters()">查询</button>
     <button class="btn btn-secondary" onclick="resetFilters()">重置</button>
@@ -761,7 +782,7 @@
     <div class="log-header">
       <h3>📋 最近调用日志</h3>
       <div class="chart-toggle">
-        <button class="btn btn-secondary" id="btnUpstreamModel" onclick="toggleUpstreamModel()">显示原始模型</button>
+        <button class="btn btn-secondary" id="btnResponseModel" onclick="toggleResponseModel()">显示响应模型</button>
       </div>
     </div>
     <div class="table-wrap">
@@ -808,7 +829,7 @@ let unitMode = 'en'; // 'en' = K/M, 'zh' = 万/亿
 let timeChart, modelChart, userChart, modelRmbChart;
 let isAdmin = false;  // 由 /api/me 决定：普通用户隐藏用户排行，模型排行拆成 Tokens / RMB 两个图
 let currentPage = 1;
-let showUpstreamModel = false;  // 日志模型列是否显示原始模型（模型重定向前的实际上游模型）
+let showResponseModel = false;  // 日志模型列是否显示响应模型（接口实际返回的模型）
 
 // 工具函数
 function formatNumber(n) {
@@ -861,24 +882,25 @@ function formatChannel(log) {
 }
 
 function formatModelCell(log) {
-  // 开了「显示原始模型」且该请求走了模型重定向时，显示上游实际模型（如 deepseek-v4.1-flash）
+  // 开了「显示响应模型」且该请求有响应模型时，显示实际响应模型（如 deepseek-v4.1-flash-1017）
   // 否则显示日志里的模型名（如 gjb/deepseek-v4.1-flash）
-  const upstream = (log.upstream_model_name || '').trim();
-  const showUpstream = showUpstreamModel && log.is_model_mapped && upstream;
-  const model = escapeHtml(showUpstream ? upstream : (log.model_name || '-'));
+  const resp = (log.response_model || log.upstream_model_name || '').trim();
+  const base = (log.model_name || '-').trim();
+  const showResp = showResponseModel && resp && resp !== base;
+  const model = escapeHtml(showResp ? resp : base);
   const error = (log.error_content || '').trim();
   const tag = `<span class="model-tag" title="${model}">${model}</span>`;
   if (!error) return tag;
   return `${tag}<br><span class="error-summary" title="${escapeHtml(error)}">${escapeHtml(error)}</span>`;
 }
 
-// 切换日志「模型」列：原始模型 <-> 日志模型名
-function toggleUpstreamModel() {
-  showUpstreamModel = !showUpstreamModel;
-  const btn = document.getElementById('btnUpstreamModel');
+// 切换日志「模型」列：响应模型 <-> 日志模型名
+function toggleResponseModel() {
+  showResponseModel = !showResponseModel;
+  const btn = document.getElementById('btnResponseModel');
   if (btn) {
-    btn.classList.toggle('active', showUpstreamModel);
-    btn.textContent = showUpstreamModel ? '显示原始模型 ✓' : '显示原始模型';
+    btn.classList.toggle('active', showResponseModel);
+    btn.textContent = showResponseModel ? '显示响应模型 ✓' : '显示响应模型';
   }
   loadLogs(currentPage);
 }
@@ -1375,8 +1397,10 @@ function renderUserChart() {
 }
 
 // Toggle functions
-function toggleUnitMode(mode) {
-  unitMode = mode;
+function toggleUnitMode() {
+  unitMode = unitMode === 'zh' ? 'en' : 'zh';
+  const btn = document.getElementById('btnUnit');
+  if (btn) btn.textContent = unitMode === 'zh' ? '中文 (万/亿)' : '英文 (K/M)';
   // 如果已有数据，立即重新渲染
   if (statsData) {
     // 更新统计卡片

@@ -174,6 +174,7 @@ def query_logs(model=None, username=None, token_name=None, channel=None, start_t
         cache_tokens = 0
         upstream_model_name = ''
         is_model_mapped = False
+        response_model = ''
         frt = 0
         tps = 0
         if r['other']:
@@ -182,10 +183,14 @@ def query_logs(model=None, username=None, token_name=None, channel=None, start_t
                 cache_tokens = other.get('cache_tokens', 0) or 0
                 is_model_mapped = bool(other.get('is_model_mapped'))
                 upstream_model_name = other.get('upstream_model_name') or ''
+                response_model = other.get('response_model') or ''
                 frt = other.get('frt', 0) or 0
                 tps = other.get('tps', 0) or 0
             except:
                 pass
+        # 新版 new-api 用 response_model 记录实际响应模型
+        if not is_model_mapped and response_model and response_model != (r['model_name'] or ''):
+            is_model_mapped = True
         
         logs.append({
             'id': r['id'],
@@ -196,6 +201,7 @@ def query_logs(model=None, username=None, token_name=None, channel=None, start_t
             'token_name': r['token_name'],
             'model_name': r['model_name'],
             'upstream_model_name': upstream_model_name,
+            'response_model': response_model,
             'is_model_mapped': is_model_mapped,
             'quota': r['quota'],
             'prompt_tokens': r['prompt_tokens'],
