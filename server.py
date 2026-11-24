@@ -86,6 +86,27 @@ def cleanup_sessions():
         del sessions[t]
 
 
+MAX_RANGE_SECONDS = 14 * 86400  # 看板仅保留最近两周数据
+
+
+def clamp_range(start_time, end_time):
+    """把查询时间范围夹紧到最近两周内（超出部分直接截断）"""
+    now = int(time.time())
+    floor = now - MAX_RANGE_SECONDS
+    try:
+        s = int(float(start_time)) if start_time else floor
+        e = int(float(end_time)) if end_time else now
+    except (TypeError, ValueError):
+        s, e = floor, now
+    if s < floor:
+        s = floor
+    if e > now:
+        e = now
+    if e <= s:
+        e = now
+    return s, e
+
+
 def query_logs(model=None, username=None, token_name=None, channel=None, start_time=None, end_time=None, 
                page=1, per_page=50, current_user=None):
     """查询日志，支持筛选"""
@@ -132,7 +153,7 @@ def query_logs(model=None, username=None, token_name=None, channel=None, start_t
         SELECT logs.id, user_id, created_at, logs.type as log_type,
                username, token_name, model_name,
                quota, prompt_tokens, completion_tokens, use_time,
-               channel_id, channel_name,
+               channel_id, channel_name, is_stream,
                COALESCE(NULLIF(channels.remark, ''), channels.name) as channel_remark,
                ip, logs.`group` as user_group, logs.other, logs.content
         FROM logs
@@ -151,12 +172,16 @@ def query_logs(model=None, username=None, token_name=None, channel=None, start_t
         cache_tokens = 0
         upstream_model_name = ''
         is_model_mapped = False
+        frt = 0
+        tps = 0
         if r['other']:
             try:
                 other = _json.loads(r['other'])
                 cache_tokens = other.get('cache_tokens', 0) or 0
                 is_model_mapped = bool(other.get('is_model_mapped'))
                 upstream_model_name = other.get('upstream_model_name') or ''
+                frt = other.get('frt', 0) or 0
+                tps = other.get('tps', 0) or 0
             except:
                 pass
         
@@ -175,6 +200,9 @@ def query_logs(model=None, username=None, token_name=None, channel=None, start_t
             'completion_tokens': r['completion_tokens'],
             'cache_tokens': cache_tokens,
             'use_time': r['use_time'],
+            'is_stream': bool(r['is_stream']),
+            'frt': frt,
+            'tps': tps,
             'channel_id': r['channel_id'],
             'channel_name': r['channel_name'],
             'channel_remark': r['channel_remark'],
@@ -404,21 +432,26 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
         self.send_header('Set-Cookie', f'{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}')
     
     def send_json(self, data, status=200):
+        body = json.dumps(data, ensure_ascii=False).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
         self.send_header('Access-Control-Allow-Origin', '*')
         self.end_headers()
-        self.wfile.write(json.dumps(data, ensure_ascii=False).encode())
+        self.wfile.write(body)
     
     def send_html(self, html):
+        body = html.encode()
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
         self.end_headers()
-        self.wfile.write(html.encode())
+        self.wfile.write(body)
     
     def redirect(self, url):
         self.send_response(302)
         self.send_header('Location', url)
+        self.send_header('Content-Length', '0')
         self.end_headers()
     
     def get_session(self):
@@ -455,6 +488,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(302)
             self.set_cookie('dashboard_session', '', max_age=0)
             self.send_header('Location', '/login')
+            self.send_header('Content-Length', '0')
             self.end_headers()
             return
         
@@ -466,6 +500,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                     content = f.read()
                 self.send_response(200)
                 self.send_header('Content-Type', 'image/jpeg')
+                self.send_header('Content-Length', str(len(content)))
                 self.send_header('Cache-Control', 'public, max-age=86400')
                 self.end_headers()
                 self.wfile.write(content)
@@ -492,6 +527,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                     self.send_header('Content-Type', 'application/javascript')
                 else:
                     self.send_header('Content-Type', 'application/octet-stream')
+                self.send_header('Content-Length', str(len(content)))
                 self.end_headers()
                 self.wfile.write(content)
             else:
@@ -508,14 +544,16 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
             # 定期清理过期 session
             cleanup_sessions()
             
+            start_time, end_time = clamp_range(get_param('start_time'), get_param('end_time'))
+
             if path == '/api/stats':
                 data = get_stats(
                     model=get_param('model'),
                     username=get_param('username'),
                     token_name=get_param('token_name'),
                     channel=get_param('channel'),
-                    start_time=get_param('start_time'),
-                    end_time=get_param('end_time'),
+                    start_time=start_time,
+                    end_time=end_time,
                     group_by=get_param('group_by', 'day'),
                     current_user=session
                 )
@@ -527,8 +565,8 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                     username=get_param('username'),
                     token_name=get_param('token_name'),
                     channel=get_param('channel'),
-                    start_time=get_param('start_time'),
-                    end_time=get_param('end_time'),
+                    start_time=start_time,
+                    end_time=end_time,
                     page=int(get_param('page', 1)),
                     per_page=int(get_param('per_page', 50)),
                     current_user=session
@@ -538,8 +576,8 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/filters':
                 data = get_filter_options(
                     current_user=session,
-                    start_time=get_param('start_time'),
-                    end_time=get_param('end_time')
+                    start_time=start_time,
+                    end_time=end_time
                 )
                 self.send_json(data)
             
@@ -592,11 +630,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
             user_info = verify_password(username, password)
             if user_info:
                 token = create_session(user_info)
-                self.send_response(200)
-                self.set_cookie('dashboard_session', token, max_age=SESSION_EXPIRE)
-                self.send_header('Content-Type', 'application/json; charset=utf-8')
-                self.end_headers()
-                self.wfile.write(json.dumps({
+                body = json.dumps({
                     'success': True,
                     'message': '登录成功',
                     'user': {
@@ -604,7 +638,13 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                         'username': user_info['username'],
                         'role': user_info['role']
                     }
-                }, ensure_ascii=False).encode())
+                }, ensure_ascii=False).encode()
+                self.send_response(200)
+                self.set_cookie('dashboard_session', token, max_age=SESSION_EXPIRE)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
             else:
                 self.send_json({'success': False, 'message': '用户名或密码错误'}, 401)
             return

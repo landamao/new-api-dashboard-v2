@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>砂糖酱的 API 看板 ♡</title>
 <link rel="icon" type="image/jpeg" href="/icon.jpg">
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="/static/chart.umd.min.js?v=4.4.1"></script>
 <style>
   :root {
     --pink-50: #fdf2f8;
@@ -424,6 +424,9 @@
     text-align: left;
     border-bottom: 2px solid var(--pink-200);
     white-space: nowrap;
+    position: sticky;
+    top: 0;
+    z-index: 5;
   }
   .log-table th:first-child { border-radius: 10px 0 0 0; }
   .log-table th:last-child { border-radius: 0 10px 0 0; }
@@ -541,7 +544,7 @@
 
   /* Responsive table */
   .table-wrap {
-    overflow-x: auto;
+    overflow-x: clip;
     -webkit-overflow-scrolling: touch;
   }
 
@@ -659,7 +662,7 @@
       </select>
     </div>
     <div class="filter-group">
-      <label>开始时间</label>
+      <label>开始时间（仅最近两周）</label>
       <input type="datetime-local" id="filterStart">
     </div>
     <div class="filter-group">
@@ -715,27 +718,31 @@
       <div class="icon">💰</div>
       <div class="value" id="statUSD">-</div>
        <div class="raw-value" id="statUSDRaw"></div>
-      <div class="label">总消耗 ($)</div>
+      <div class="label">总消耗 (￥)</div>
     </div>
   </div>
 
   <!-- Model & User Charts -->
   <div class="charts-grid">
-    <div class="chart-card">
-      <h3>🤖 模型消耗排行</h3>
-      <div class="chart-toggle">
+    <div class="chart-card" id="modelCard">
+      <h3 id="modelCardTitle">🤖 模型消耗排行</h3>
+      <div class="chart-toggle" id="modelCardToggle">
         <button class="btn btn-secondary active" onclick="setModelMetric('token')" id="modelMetricToken">Tokens</button>
-        <button class="btn btn-secondary" onclick="setModelMetric('usd')" id="modelMetricUSD">USD ($)</button>
+        <button class="btn btn-secondary" onclick="setModelMetric('usd')" id="modelMetricUSD">RMB (￥)</button>
       </div>
       <canvas id="modelChart"></canvas>
     </div>
-    <div class="chart-card">
+    <div class="chart-card" id="userCard">
       <h3>👤 用户消耗排行</h3>
-      <div class="chart-toggle">
+      <div class="chart-toggle" id="userCardToggle">
         <button class="btn btn-secondary active" onclick="setUserMetric('token')" id="userMetricToken">Tokens</button>
-        <button class="btn btn-secondary" onclick="setUserMetric('usd')" id="userMetricUSD">USD ($)</button>
+        <button class="btn btn-secondary" onclick="setUserMetric('usd')" id="userMetricUSD">RMB (￥)</button>
       </div>
       <canvas id="userChart"></canvas>
+    </div>
+    <div class="chart-card" id="modelRmbCard" style="display:none;">
+      <h3>🤖 模型消耗排行 · RMB (￥)</h3>
+      <canvas id="modelRmbChart"></canvas>
     </div>
   </div>
 
@@ -744,7 +751,7 @@
     <h3>📈 消耗趋势</h3>
     <div class="chart-toggle">
       <button class="btn btn-secondary active" onclick="setTimeMetric('token')" id="timeMetricToken">Tokens</button>
-      <button class="btn btn-secondary" onclick="setTimeMetric('usd')" id="timeMetricUSD">USD ($)</button>
+      <button class="btn btn-secondary" onclick="setTimeMetric('usd')" id="timeMetricUSD">RMB (￥)</button>
     </div>
     <canvas id="timeChart"></canvas>
   </div>
@@ -768,7 +775,7 @@
             <th>输入</th>
             <th>输出</th>
             <th>总 Token</th>
-            <th>费用 ($)</th>
+            <th>费用 (￥)</th>
             <th>耗时</th>
             <th>渠道</th>
           </tr>
@@ -798,7 +805,8 @@ let timeMetric = 'token';
 let modelMetric = 'token';
 let userMetric = 'token';
 let unitMode = 'en'; // 'en' = K/M, 'zh' = 万/亿
-let timeChart, modelChart, userChart;
+let timeChart, modelChart, userChart, modelRmbChart;
+let isAdmin = false;  // 由 /api/me 决定：普通用户隐藏用户排行，模型排行拆成 Tokens / RMB 两个图
 let currentPage = 1;
 let showUpstreamModel = false;  // 日志模型列是否显示原始模型（模型重定向前的实际上游模型）
 
@@ -1063,7 +1071,7 @@ async function loadStats() {
   statRaws.forEach(el => { el.textContent = ''; });
 
   // 图表区域显示加载
-  ['timeChart', 'modelChart', 'userChart'].forEach(id => {
+  ['timeChart', 'modelChart', 'userChart', 'modelRmbChart'].forEach(id => {
     const canvas = document.getElementById(id);
     if (canvas) { canvas.style.transition = 'opacity 0.2s'; canvas.style.opacity = '0.3'; }
   });
@@ -1075,7 +1083,7 @@ async function loadStats() {
   
   // 恢复透明度
   statValues.forEach(el => { el.style.opacity = '1'; });
-  ['timeChart', 'modelChart', 'userChart'].forEach(id => {
+  ['timeChart', 'modelChart', 'userChart', 'modelRmbChart'].forEach(id => {
     const canvas = document.getElementById(id);
     if (canvas) canvas.style.opacity = '1';
   });
@@ -1085,16 +1093,21 @@ async function loadStats() {
   document.getElementById('statPrompt').textContent = formatNumber(statsData.totals.prompt_tokens);
   document.getElementById('statCompletion').textContent = formatNumber(statsData.totals.completion_tokens);
   document.getElementById('statTotalTokens').textContent = formatNumber(statsData.totals.total_tokens);
-  document.getElementById('statUSD').textContent = '$' + statsData.totals.total_usd.toFixed(4);
+  document.getElementById('statUSD').textContent = '￥' + statsData.totals.total_usd.toFixed(4);
    document.getElementById('statCallsRaw').textContent = formatRawNumber(statsData.totals.call_count);
    document.getElementById('statPromptRaw').textContent = formatRawNumber(statsData.totals.prompt_tokens);
    document.getElementById('statCompletionRaw').textContent = formatRawNumber(statsData.totals.completion_tokens);
    document.getElementById('statTotalTokensRaw').textContent = formatRawNumber(statsData.totals.total_tokens);
-   document.getElementById('statUSDRaw').textContent = '$' + statsData.totals.total_usd.toFixed(6);
+   document.getElementById('statUSDRaw').textContent = '￥' + statsData.totals.total_usd.toFixed(6);
   
   renderTimeChart();
   renderModelChart();
-  renderUserChart();
+  if (isAdmin) {
+    renderUserChart();
+  } else {
+    // 普通用户只能看到自己，用户排行没意义 → 这个位置换成「模型消耗排行 · RMB」
+    renderModelChart('modelRmbChart', 'usd');
+  }
 }
 
 async function loadLogs(page = 1) {
@@ -1123,10 +1136,10 @@ async function loadLogs(page = 1) {
       <td>${log.token_name || '-'}</td>
       <td>${formatModelCell(log)}</td>
       <td class="token-count">${formatNumber(log.prompt_tokens)}${log.cache_tokens > 0 ? `<br><span style="font-size:11px;color:#999;">缓存读 ${formatNumber(log.cache_tokens)}</span>` : ''}</td>
-      <td class="token-count">${formatNumber(log.completion_tokens)}</td>
+      <td class="token-count">${formatNumber(log.completion_tokens)}${log.tps > 0 ? `<br><span style="font-size:11px;color:#999;">${Number(log.tps).toFixed(1)}t/s</span>` : ''}</td>
       <td class="token-count">${formatNumber(log.prompt_tokens + log.completion_tokens)}</td>
-      <td class="cost">$${(log.quota / 500000).toFixed(6)}</td>
-      <td>${log.use_time}s</td>
+      <td class="cost">￥${(log.quota / 500000).toFixed(6)}</td>
+      <td>${log.use_time}${log.frt > 0 && log.frt / 1000 < log.use_time ? `<br><span style="font-size:11px;color:#999;">首字${(log.frt / 1000).toFixed(1)}s</span>` : ''}</td>
       <td>${formatChannel(log)}</td>
     </tr>
   `).join('');
@@ -1174,7 +1187,7 @@ function renderTimeChart() {
     ? data.map(d => d.total_tokens) 
     : data.map(d => d.usd);
   
-  const label = timeMetric === 'token' ? 'Tokens' : 'USD ($)';
+  const label = timeMetric === 'token' ? 'Tokens' : 'RMB (￥)';
   
   if (timeChart) timeChart.destroy();
   timeChart = new Chart(document.getElementById('timeChart'), {
@@ -1208,7 +1221,7 @@ function renderTimeChart() {
           callbacks: {
             label: (ctx) => timeMetric === 'token' 
               ? `Tokens: ${formatNumber(ctx.parsed.y)}` 
-              : `$${ctx.parsed.y.toFixed(4)}`
+              : `￥${ctx.parsed.y.toFixed(4)}`
           }
         }
       },
@@ -1220,7 +1233,7 @@ function renderTimeChart() {
         y: { 
           grid: { color: 'rgba(249,168,212,0.2)' },
           ticks: { 
-            callback: v => timeMetric === 'token' ? formatNumber(v) : '$' + v.toFixed(2)
+            callback: v => timeMetric === 'token' ? formatNumber(v) : '￥' + v.toFixed(2)
           }
         }
       }
@@ -1228,19 +1241,24 @@ function renderTimeChart() {
   });
 }
 
-function renderModelChart() {
-  if (!statsData) return;
+function renderModelChart(canvasId, metric) {
+  canvasId = canvasId || 'modelChart';
+  metric = metric || modelMetric;
+  const canvas = document.getElementById(canvasId);
+  if (!statsData || !canvas) return;
   const data = [...statsData.by_model]
-    .sort((a, b) => modelMetric === 'token'
+    .sort((a, b) => metric === 'token'
       ? b.total_tokens - a.total_tokens
       : b.usd - a.usd)
     .slice(0, 10);
-  const values = modelMetric === 'token' 
+  const values = metric === 'token' 
     ? data.map(d => d.total_tokens) 
     : data.map(d => d.usd);
+  const isRmb = canvasId === 'modelRmbChart';
   
-  if (modelChart) modelChart.destroy();
-  modelChart = new Chart(document.getElementById('modelChart'), {
+  if (isRmb) { if (modelRmbChart) modelRmbChart.destroy(); }
+  else if (modelChart) modelChart.destroy();
+  const inst = new Chart(canvas, {
     type: 'bar',
     data: {
       labels: data.map(d => d.model_name.length > 20 ? d.model_name.slice(0, 20) + '...' : d.model_name),
@@ -1267,9 +1285,9 @@ function renderModelChart() {
           cornerRadius: 10,
           callbacks: {
             title: (ctx) => data[ctx[0].dataIndex].model_name,
-            label: (ctx) => modelMetric === 'token' 
+            label: (ctx) => metric === 'token' 
               ? `Tokens: ${formatNumber(ctx.parsed.x)}` 
-              : `$${ctx.parsed.x.toFixed(4)}`,
+              : `￥${ctx.parsed.x.toFixed(4)}`,
             afterLabel: (ctx) => {
               const d = data[ctx.dataIndex];
               return `调用次数: ${d.call_count}`;
@@ -1281,7 +1299,7 @@ function renderModelChart() {
         x: { 
           grid: { color: 'rgba(249,168,212,0.2)' },
           ticks: { 
-            callback: v => modelMetric === 'token' ? formatNumber(v) : '$' + v.toFixed(2)
+            callback: v => metric === 'token' ? formatNumber(v) : '￥' + v.toFixed(2)
           }
         },
         y: { 
@@ -1291,6 +1309,7 @@ function renderModelChart() {
       }
     }
   });
+  if (isRmb) modelRmbChart = inst; else modelChart = inst;
 }
 
 function renderUserChart() {
@@ -1329,7 +1348,7 @@ function renderUserChart() {
           callbacks: {
             label: (ctx) => userMetric === 'token' 
               ? `Tokens: ${formatNumber(ctx.parsed.x)}` 
-              : `$${ctx.parsed.x.toFixed(4)}`,
+              : `￥${ctx.parsed.x.toFixed(4)}`,
             afterLabel: (ctx) => {
               const d = statsData.by_user[ctx.dataIndex];
               return `调用次数: ${d.call_count}`;
@@ -1341,7 +1360,7 @@ function renderUserChart() {
         x: { 
           grid: { color: 'rgba(249,168,212,0.2)' },
           ticks: { 
-            callback: v => userMetric === 'token' ? formatNumber(v) : '$' + v.toFixed(2)
+            callback: v => userMetric === 'token' ? formatNumber(v) : '￥' + v.toFixed(2)
           }
         },
         y: { 
@@ -1366,7 +1385,8 @@ function toggleUnitMode(mode) {
     // 图表重新渲染
     renderTimeChart();
     renderModelChart();
-    renderUserChart();
+    if (isAdmin) renderUserChart();
+    else renderModelChart('modelRmbChart', 'usd');
     // 日志重新加载当前页
     loadLogs(currentPage);
   }
@@ -1412,7 +1432,13 @@ function getTodayStartValue() {
 }
 
 function setDefaultStartTime() {
-  document.getElementById('filterStart').value = getTodayStartValue();
+  // 看板仅保留最近两周数据
+  const d = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
+  const pad = n => String(n).padStart(2, '0');
+  const val = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const el = document.getElementById('filterStart');
+  el.value = val;
+  el.min = val;
 }
 
 function getNowValue() {
@@ -1441,6 +1467,26 @@ function resetFilters() {
   applyFilters();
 }
 
+// 按角色调整排行区：普通用户只能看到自己，所以隐藏「用户消耗排行」，
+// 把那个位置腾给「模型消耗排行 · RMB」，模型卡上的 Tokens/RMB 切换按钮也去掉（拆成两张图）
+function applyRoleLayout() {
+  const userCard = document.getElementById('userCard');
+  const rmbCard = document.getElementById('modelRmbCard');
+  const modelTitle = document.getElementById('modelCardTitle');
+  const modelToggle = document.getElementById('modelCardToggle');
+  if (isAdmin) {
+    if (userCard) userCard.style.display = '';
+    if (rmbCard) rmbCard.style.display = 'none';
+    if (modelTitle) modelTitle.textContent = '🤖 模型消耗排行';
+    if (modelToggle) modelToggle.style.display = '';
+  } else {
+    if (userCard) userCard.style.display = 'none';
+    if (rmbCard) rmbCard.style.display = '';
+    if (modelTitle) modelTitle.textContent = '🤖 模型消耗排行 · Tokens';
+    if (modelToggle) modelToggle.style.display = 'none';
+  }
+}
+
 // Init
 (async function() {
   setDefaultStartTime();
@@ -1451,6 +1497,8 @@ function resetFilters() {
     if (meResp.ok) {
       const me = await meResp.json();
       document.getElementById('userInfo').textContent = `👤 ${me.username}`;
+      isAdmin = me.role === 100;
+      applyRoleLayout();
     }
   } catch (e) {}
   
