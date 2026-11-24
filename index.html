@@ -491,6 +491,15 @@
     white-space: normal;
     word-break: break-word;
   }
+  .log-table .response-model {
+    display: block;
+    margin-top: 3px;
+    color: #999;
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: normal;
+    word-break: break-word;
+  }
   .log-table .token-count {
     font-variant-numeric: tabular-nums;
     color: var(--pink-600);
@@ -790,9 +799,6 @@
   <div class="log-section">
     <div class="log-header">
       <h3>📋 最近调用日志</h3>
-      <div class="chart-toggle">
-        <button class="btn btn-secondary" id="btnResponseModel" onclick="toggleResponseModel()">显示响应模型</button>
-      </div>
     </div>
     <div class="table-wrap">
       <table class="log-table">
@@ -838,7 +844,6 @@ let unitMode = 'en'; // 'en' = K/M, 'zh' = 万/亿
 let timeChart, modelChart, userChart, modelRmbChart;
 let isAdmin = false;  // 由 /api/me 决定：普通用户隐藏用户排行，模型排行拆成 Tokens / RMB 两个图
 let currentPage = 1;
-let showResponseModel = false;  // 日志模型列是否显示响应模型（接口实际返回的模型）
 
 // 工具函数
 function formatNumber(n) {
@@ -891,27 +896,17 @@ function formatChannel(log) {
 }
 
 function formatModelCell(log) {
-  // 开了「显示响应模型」且该请求有响应模型时，显示实际响应模型（如 deepseek-v4.1-flash-1017）
-  // 否则显示日志里的模型名（如 gjb/deepseek-v4.1-flash）
-  const resp = (log.response_model || log.upstream_model_name || '').trim();
+  // 模型名下面用灰色小字直接显示接口实际响应模型（如 响应：glm-5.3）
   const base = (log.model_name || '-').trim();
-  const showResp = showResponseModel && resp && resp !== base;
-  const model = escapeHtml(showResp ? resp : base);
-  const error = (log.error_content || '').trim();
-  const tag = `<span class="model-tag" title="${model}">${model}</span>`;
-  if (!error) return tag;
-  return `${tag}<br><span class="error-summary" title="${escapeHtml(error)}">${escapeHtml(error)}</span>`;
-}
-
-// 切换日志「模型」列：响应模型 <-> 日志模型名
-function toggleResponseModel() {
-  showResponseModel = !showResponseModel;
-  const btn = document.getElementById('btnResponseModel');
-  if (btn) {
-    btn.classList.toggle('active', showResponseModel);
-    btn.textContent = showResponseModel ? '显示响应模型 ✓' : '显示响应模型';
+  const resp = (log.response_model || log.upstream_model_name || '').trim();
+  const model = escapeHtml(base);
+  let html = `<span class="model-tag" title="${model}">${model}</span>`;
+  if (resp && resp !== base) {
+    html += `<br><span class="response-model" title="${escapeHtml(resp)}">响应：${escapeHtml(resp)}</span>`;
   }
-  loadLogs(currentPage);
+  const error = (log.error_content || '').trim();
+  if (error) html += `<br><span class="error-summary" title="${escapeHtml(error)}">${escapeHtml(error)}</span>`;
+  return html;
 }
 
 // 获取筛选参数
