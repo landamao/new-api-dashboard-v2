@@ -72,11 +72,15 @@
     font-size: 14px;
     margin-top: 4px;
   }
-  .header .range-hint {
-    font-size: 12px;
+  .header p a.site-link {
+    color: var(--pink-600);
+    text-decoration: none;
+    border-bottom: 1px dashed var(--pink-400);
+    transition: all 0.2s;
+  }
+  .header p a.site-link:hover {
     color: var(--pink-500);
-    margin-top: 6px;
-    letter-spacing: 0.5px;
+    border-bottom-style: solid;
   }
   .user-bar {
     margin-top: 12px;
@@ -154,6 +158,12 @@
     font-size: 12px;
     font-weight: 500;
     color: var(--pink-600);
+  }
+  .filter-group label .range-note {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-light);
+    margin-left: 6px;
   }
   select, input[type="datetime-local"] {
     padding: 8px 12px;
@@ -606,8 +616,7 @@
   <!-- Header -->
   <div class="header">
     <h1>♡ 砂糖酱的 API 看板 ♡</h1>
-    <p>LanDaMao API 数据统计</p>
-    <p class="range-hint">最多显示最近两周</p>
+    <p><a class="site-link" href="https://api.landamao.xyz" target="_blank" rel="noopener">懒大猫 API 数据看板</a></p>
     <div class="user-bar" id="userBar">
       <span class="user-info" id="userInfo">-</span>
       <a href="/logout" class="btn-logout">登出</a>
@@ -686,7 +695,7 @@
       </select>
     </div>
     <div class="filter-group">
-      <label>开始时间</label>
+      <label>开始时间<span class="range-note">最多显示最近两周</span></label>
       <input type="datetime-local" id="filterStart">
     </div>
     <div class="filter-group">
