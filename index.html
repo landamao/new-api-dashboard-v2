@@ -318,7 +318,7 @@
   /* Stats Cards */
   .stats-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     gap: 16px;
     margin-bottom: 24px;
   }
@@ -742,6 +742,18 @@
       <div class="label">输入 Tokens</div>
     </div>
     <div class="stat-card">
+      <div class="icon">📦</div>
+      <div class="value" id="statCache">-</div>
+       <div class="raw-value" id="statCacheRaw"></div>
+      <div class="label">缓存读取 Tokens</div>
+    </div>
+    <div class="stat-card">
+      <div class="icon">⚡</div>
+      <div class="value" id="statCacheRate">-</div>
+       <div class="raw-value" id="statCacheRateRaw"></div>
+      <div class="label">平均缓存命中率</div>
+    </div>
+    <div class="stat-card">
       <div class="icon">💬</div>
       <div class="value" id="statCompletion">-</div>
        <div class="raw-value" id="statCompletionRaw"></div>
@@ -1118,11 +1130,14 @@ async function loadStats() {
   document.getElementById('statCalls').textContent = formatNumber(statsData.totals.call_count);
   document.getElementById('statPrompt').textContent = formatNumber(statsData.totals.prompt_tokens);
   document.getElementById('statCompletion').textContent = formatNumber(statsData.totals.completion_tokens);
+  document.getElementById('statCache').textContent = formatNumber(statsData.totals.cache_tokens || 0);
+  document.getElementById('statCacheRate').textContent = (statsData.totals.cache_hit_rate || 0).toFixed(1) + '%';
   document.getElementById('statTotalTokens').textContent = formatNumber(statsData.totals.total_tokens);
   document.getElementById('statUSD').textContent = '￥' + statsData.totals.total_usd.toFixed(4);
    document.getElementById('statCallsRaw').textContent = formatRawNumber(statsData.totals.call_count);
    document.getElementById('statPromptRaw').textContent = formatRawNumber(statsData.totals.prompt_tokens);
    document.getElementById('statCompletionRaw').textContent = formatRawNumber(statsData.totals.completion_tokens);
+   document.getElementById('statCacheRaw').textContent = formatRawNumber(statsData.totals.cache_tokens || 0);
    document.getElementById('statTotalTokensRaw').textContent = formatRawNumber(statsData.totals.total_tokens);
    document.getElementById('statUSDRaw').textContent = '￥' + statsData.totals.total_usd.toFixed(6);
   
@@ -1411,6 +1426,7 @@ function toggleUnitMode() {
     document.getElementById('statCalls').textContent = formatNumber(statsData.totals.call_count);
     document.getElementById('statPrompt').textContent = formatNumber(statsData.totals.prompt_tokens);
     document.getElementById('statCompletion').textContent = formatNumber(statsData.totals.completion_tokens);
+    document.getElementById('statCache').textContent = formatNumber(statsData.totals.cache_tokens || 0);
     document.getElementById('statTotalTokens').textContent = formatNumber(statsData.totals.total_tokens);
     // 图表重新渲染
     renderTimeChart();
