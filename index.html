@@ -320,8 +320,10 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     gap: 16px;
-    margin-bottom: 24px;
+    margin-bottom: 16px;
   }
+  .stats-grid-3 { grid-template-columns: repeat(3, 1fr); }
+  .stats-grid-4 { grid-template-columns: repeat(4, 1fr); margin-bottom: 24px; }
   .stat-card {
     background: var(--card);
     border-radius: var(--radius);
@@ -366,6 +368,10 @@
   }
   @media (max-width: 900px) {
     .charts-grid { grid-template-columns: 1fr; }
+    .stats-grid-3, .stats-grid-4 { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 560px) {
+    .stats-grid-3, .stats-grid-4 { grid-template-columns: 1fr; }
   }
   .chart-card {
     background: var(--card);
@@ -728,36 +734,12 @@
   </div>
 
   <!-- Stats Cards -->
-  <div class="stats-grid">
+  <div class="stats-grid stats-grid-3">
     <div class="stat-card">
       <div class="icon">📞</div>
       <div class="value" id="statCalls">-</div>
        <div class="raw-value" id="statCallsRaw"></div>
       <div class="label">总调用次数</div>
-    </div>
-    <div class="stat-card">
-      <div class="icon">📝</div>
-      <div class="value" id="statPrompt">-</div>
-       <div class="raw-value" id="statPromptRaw"></div>
-      <div class="label">输入 Tokens</div>
-    </div>
-    <div class="stat-card">
-      <div class="icon">📦</div>
-      <div class="value" id="statCache">-</div>
-       <div class="raw-value" id="statCacheRaw"></div>
-      <div class="label">缓存读取 Tokens</div>
-    </div>
-    <div class="stat-card">
-      <div class="icon">⚡</div>
-      <div class="value" id="statCacheRate">-</div>
-       <div class="raw-value" id="statCacheRateRaw"></div>
-      <div class="label">平均缓存命中率</div>
-    </div>
-    <div class="stat-card">
-      <div class="icon">💬</div>
-      <div class="value" id="statCompletion">-</div>
-       <div class="raw-value" id="statCompletionRaw"></div>
-      <div class="label">输出 Tokens</div>
     </div>
     <div class="stat-card">
       <div class="icon">🎯</div>
@@ -770,6 +752,32 @@
       <div class="value" id="statUSD">-</div>
        <div class="raw-value" id="statUSDRaw"></div>
       <div class="label">总消耗 (￥)</div>
+    </div>
+  </div>
+  <div class="stats-grid stats-grid-4">
+    <div class="stat-card">
+      <div class="icon">📝</div>
+      <div class="value" id="statPrompt">-</div>
+       <div class="raw-value" id="statPromptRaw"></div>
+      <div class="label">输入 Tokens</div>
+    </div>
+    <div class="stat-card">
+      <div class="icon">📦</div>
+      <div class="value" id="statCache">-</div>
+       <div class="raw-value" id="statCacheRaw"></div>
+      <div class="label">缓存输入 Tokens</div>
+    </div>
+    <div class="stat-card">
+      <div class="icon">⚡</div>
+      <div class="value" id="statCacheRate">-</div>
+       <div class="raw-value" id="statCacheRateRaw"></div>
+      <div class="label">缓存命中率</div>
+    </div>
+    <div class="stat-card">
+      <div class="icon">💬</div>
+      <div class="value" id="statCompletion">-</div>
+       <div class="raw-value" id="statCompletionRaw"></div>
+      <div class="label">输出 Tokens</div>
     </div>
   </div>
 
