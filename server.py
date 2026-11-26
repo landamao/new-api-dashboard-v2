@@ -265,15 +265,13 @@ def get_stats(model=None, username=None, token_name=None, channel=None, start_ti
                COALESCE(SUM(completion_tokens), 0) as total_completion,
                COALESCE(SUM(quota), 0) as total_quota,
                COALESCE(SUM(CASE WHEN other LIKE '%cache_tokens%' AND json_valid(other)
-                                 THEN COALESCE(json_extract(other, '$.cache_tokens'), 0) ELSE 0 END), 0) as total_cache,
-               COALESCE(SUM(CASE WHEN other LIKE '%cache_tokens%' THEN prompt_tokens ELSE 0 END), 0) as cache_prompt
+                                 THEN COALESCE(json_extract(other, '$.cache_tokens'), 0) ELSE 0 END), 0) as total_cache
         FROM logs WHERE {where}
     """
     totals = db.execute(total_sql, params).fetchone()
 
-    # 平均缓存命中率 = 缓存读取 tokens / 输入 tokens（只统计上报了缓存信息的请求，避免 embedding 等无缓存请求稀释）
-    cache_prompt = totals['cache_prompt'] or 0
-    cache_hit_rate = round(totals['total_cache'] / cache_prompt * 100, 1) if cache_prompt else 0.0
+    # 平均缓存命中率 = 缓存读取 tokens / 全部输入 tokens
+    cache_hit_rate = round(totals['total_cache'] / totals['total_prompt'] * 100, 1) if totals['total_prompt'] else 0.0
     
     # 按时间段分组统计
     if group_by == 'hour':
